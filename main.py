@@ -3,6 +3,8 @@ import os
 import json
 import base64
 import html
+import ctypes
+import ctypes.wintypes
 import urllib.request
 import urllib.error
 from collections import Counter
@@ -13,37 +15,89 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
                                QPushButton, QTextBrowser, QHBoxLayout, QVBoxLayout,
-                               QWidget, QMessageBox)
+                               QWidget, QMessageBox, QComboBox, QInputDialog,
+                               QLineEdit)
+
+
+class DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.wintypes.DWORD),
+                ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+
+def stored_key_path(provider):
+    folder = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Image Intelligence"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (provider + ".key")
+
+
+def load_provider_key(provider):
+    variable = "OPENAI_API_KEY" if provider == "OpenAI GPT" else "DEEPSEEK_API_KEY"
+    key = os.environ.get(variable, "").strip()
+    if key:
+        return key
+    path = stored_key_path(provider)
+    if not path.exists():
+        return ""
+    encrypted = path.read_bytes()
+    source_buffer = ctypes.create_string_buffer(encrypted)
+    source = DataBlob(len(encrypted), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
+    result = DataBlob()
+    if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
+        raise OSError("无法解密本机保存的 API 密钥。")
+    try:
+        return ctypes.string_at(result.pbData, result.cbData).decode("utf-8")
+    finally:
+        ctypes.windll.kernel32.LocalFree(result.pbData)
+
+
+def save_provider_key(provider, key):
+    raw = key.encode("utf-8")
+    source_buffer = ctypes.create_string_buffer(raw)
+    source = DataBlob(len(raw), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
+    result = DataBlob()
+    if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), "Image Intelligence API key", None, None, None, 1, ctypes.byref(result)):
+        raise OSError("Windows 加密 API 密钥失败。")
+    try:
+        stored_key_path(provider).write_bytes(ctypes.string_at(result.pbData, result.cbData))
+    finally:
+        ctypes.windll.kernel32.LocalFree(result.pbData)
 
 
 class GPTWorker(QThread):
     completed = Signal(str)
 
-    def __init__(self, path):
+    def __init__(self, path, provider):
         super().__init__()
         self.path = path
+        self.provider = provider
 
     def run(self):
-        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        try:
+            api_key = load_provider_key(self.provider)
+        except Exception as error:
+            self.completed.emit(f"读取本机密钥失败：{error}")
+            return
         if not api_key:
-            self.completed.emit("没有检测到 OPENAI_API_KEY。请在“API 密钥设置”中配置密钥。")
+            self.completed.emit(f"尚未设置 {self.provider} API 密钥。请点击“设置 API 密钥”。")
             return
         try:
             with Image.open(self.path) as image:
                 mime = Image.MIME.get(image.format, "image/jpeg")
             with open(self.path, "rb") as image_file:
                 encoded = base64.b64encode(image_file.read()).decode("ascii")
+            is_deepseek = self.provider == "DeepSeek"
             payload = {
-                "model": "gpt-6.2-astra",
-                "tools": [{"type": "web_search"}],
-                "tool_choice": "required",
+                "model": "deepseek-flash" if is_deepseek else "gpt-6.2-astra",
+                "tools": [{"type": "deepseek_web_search" if is_deepseek else "web_search"}],
+                "tool_choice": "auto" if is_deepseek else "required",
                 "input": [{"role": "user", "content": [
                     {"type": "input_text", "text": "请用中文详细分析这张图片，并联网查找图片内容相关的可靠资料。按小标题说明：画面内容与主体、人物信息、场景与环境、构图与视线、光线与色彩、细节和氛围、联网查找。人物信息只描述可见人物的大致数量、画面位置、可见穿着/配饰、姿势和动作；不要识别或猜测真实身份及个人敏感属性，也不要搜索图中人物身份。联网查找部分介绍图片中可验证的物品、地点、作品、动植物或主题；清楚区分图片可见内容与网络资料，无法确定时说明不确定。最后列出引用来源。"},
                     {"type": "input_image", "image_url": "data:" + mime + ";base64," + encoded, "detail": "high"}
                 ]}]
             }
+            endpoint = "https://api.deepseek.com/responses" if is_deepseek else "https://api.openai.com/v1/responses"
             request = urllib.request.Request(
-                "https://api.openai.com/v1/responses",
+                endpoint,
                 data=json.dumps(payload).encode("utf-8"),
                 headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
                 method="POST")
@@ -161,8 +215,13 @@ class Window(QMainWindow):
         button.clicked.connect(self.open_image)
         self.gpt_button = QPushButton("GPT 深度与人物分析（联网）")
         self.gpt_button.clicked.connect(self.analyze_with_gpt)
+        self.provider = QComboBox()
+        self.provider.addItems(["OpenAI GPT", "DeepSeek"])
+        self.provider.currentTextChanged.connect(self.update_provider_label)
+        self.key_button = QPushButton("设置 API 密钥")
+        self.key_button.clicked.connect(self.configure_api_key)
         self.current_path = None
-        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.gpt_button)
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_button); left.addWidget(self.gpt_button)
         layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
         root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
 
@@ -182,24 +241,41 @@ class Window(QMainWindow):
         if not self.current_path:
             QMessageBox.information(self, "请先选择图片", "先点击“打开图片…”选择要分析的图片。")
             return
+        provider = self.provider.currentText()
         answer = QMessageBox.question(
-            self, "发送图片给 GPT？",
-            "这会把当前图片发送到 OpenAI API 进行识别，并联网查找相关资料。API 可能产生费用。只对你有权分享的图片继续。确定发送吗？",
+            self, "发送图片给 AI？",
+            f"这会把当前图片发送到 {provider} API 进行识别，并联网查找相关资料。API 可能产生费用。只对你有权分享的图片继续。确定发送吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
         self.gpt_button.setEnabled(False)
-        self.gpt_button.setText("GPT 正在分析…")
-        self.worker = GPTWorker(self.current_path)
+        self.gpt_button.setText(provider + " 正在分析…")
+        self.worker = GPTWorker(self.current_path, provider)
         self.worker.completed.connect(self.finish_gpt_analysis)
         self.worker.start()
 
     def finish_gpt_analysis(self, result):
         self.gpt_button.setEnabled(True)
-        self.gpt_button.setText("GPT 深度与人物分析（联网）")
+        self.update_provider_label(self.provider.currentText())
         previous = html.escape(self.report.toPlainText()).replace("\n", "<br>")
         self.report.setHtml(previous + "<br><br><h2>GPT 图片识别与联网查找</h2>" + result)
+
+    def update_provider_label(self, provider):
+        self.gpt_button.setText(provider + " 图片识别与联网查找")
+
+    def configure_api_key(self):
+        provider = self.provider.currentText()
+        key, accepted = QInputDialog.getText(
+            self, "设置 API 密钥", provider + " API 密钥（密钥会由 Windows 加密保存在本机）：",
+            QLineEdit.EchoMode.Password)
+        if not accepted or not key.strip():
+            return
+        try:
+            save_provider_key(provider, key.strip())
+            QMessageBox.information(self, "设置完成", provider + " API 密钥已加密保存在本机。")
+        except Exception as error:
+            QMessageBox.critical(self, "保存失败", str(error))
 
 
 app = QApplication(sys.argv)
