@@ -5,6 +5,7 @@ import base64
 import html
 import ctypes
 import ctypes.wintypes
+import subprocess
 import urllib.request
 import urllib.error
 from collections import Counter
@@ -220,8 +221,10 @@ class Window(QMainWindow):
         self.provider.currentTextChanged.connect(self.update_provider_label)
         self.key_button = QPushButton("设置 API 密钥")
         self.key_button.clicked.connect(self.configure_api_key)
+        self.harness_button = QPushButton("在 DeepSeek Harness 中继续")
+        self.harness_button.clicked.connect(self.open_deepseek_harness)
         self.current_path = None
-        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_button); left.addWidget(self.gpt_button)
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_button); left.addWidget(self.gpt_button); left.addWidget(self.harness_button)
         layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
         root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
 
@@ -276,6 +279,25 @@ class Window(QMainWindow):
             QMessageBox.information(self, "设置完成", provider + " API 密钥已加密保存在本机。")
         except Exception as error:
             QMessageBox.critical(self, "保存失败", str(error))
+
+    def open_deepseek_harness(self):
+        if not self.current_path:
+            QMessageBox.information(self, "请先选择图片", "先选择一张图片，再打开 DeepSeek Harness。")
+            return
+        app_path = Path(r"E:\dsh\DeepSeek Harness.exe")
+        if not app_path.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, "选择 DeepSeek Harness 程序", "", "DeepSeek Harness (*.exe)")
+            if not selected:
+                return
+            app_path = Path(selected)
+        try:
+            subprocess.Popen([str(app_path)], cwd=str(app_path.parent))
+            QMessageBox.information(
+                self, "DeepSeek Harness 已打开",
+                "请在 DeepSeek Harness 中手动添加这张图片：\n" + self.current_path)
+        except Exception as error:
+            QMessageBox.critical(self, "无法打开 DeepSeek Harness", str(error))
 
 
 app = QApplication(sys.argv)

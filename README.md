@@ -24,7 +24,9 @@ PySide6 和 Pillow 需要联网下载。本地像素分析在本机运行，不�
 
 在服务商菜单选择 OpenAI GPT 或 DeepSeek，点击“设置 API 密钥”保存对应密钥，再点击分析。密钥使用 Windows DPAPI 加密后保存在当前 Windows 用户的本机应用数据中；也可通过 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY` 环境变量提供。不要把密钥提交到 GitHub。
 
-确认后，选中的图片会发送给所选服务进行识别与联网查找，报告会显示来源链接。服务商可能按 API 用量收费。DeepSeek 图像识别与联网搜索使用其 `deepseek-flash` 接口；GPT 使用 OpenAI Responses API。Codex 桌面应用不能被本程序当作通用模型接口；本项目不会扫描或操控已安装应用。
+确认后，选中的图片会发送给所选服务进行识别与联网查找，报告会显示来源链接。服务商可能按 API 用量收费。DeepSeek 图像识别与联网搜索使用其 `deepseek-flash` 接口；GPT 使用 OpenAI Responses API。
+
+“在 DeepSeek Harness 中继续”会打开已安装的 DeepSeek Harness，并显示当前图片路径；需要你在 Harness 窗口中手动添加图片。程序不会自动上传图片，也不会读取 Harness 的登录状态。默认程序位置为 `E:\dsh\DeepSeek Harness.exe`；若找不到，可以在文件选择框中定位 Harness 的 `.exe` 文件。
 
 本地报告包括图片规格、色彩、明暗、清晰度线索和构图提示。在线分析还可描述人物数量、画面位置、可见穿着、姿势和动作；不会识别真实身份，也不会从外貌推断敏感属性。
 
