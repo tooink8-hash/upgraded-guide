@@ -1,0 +1,118 @@
+import sys
+from collections import Counter
+from pathlib import Path
+
+from PIL import Image, ImageStat, ImageFilter, ImageOps
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
+                               QPushButton, QTextEdit, QHBoxLayout, QVBoxLayout,
+                               QWidget)
+
+
+def analyze(path):
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+        width, height = image.size
+        sample = image.copy()
+        sample.thumbnail((512, 512))
+        gray = ImageOps.grayscale(sample)
+        stat = ImageStat.Stat(gray)
+        brightness = stat.mean[0]
+        contrast = stat.stddev[0]
+        ratio = width / height
+        shape = "横向" if ratio > 1.15 else "纵向" if ratio < 0.87 else "接近正方形"
+        colors = Counter(sample.resize((min(sample.width, 128), min(sample.height, 128))).quantize(colors=6).convert("RGB").getdata())
+        color_names = ["黑色", "深灰", "灰色", "白色", "红色", "橙色", "黄色", "绿色", "青色", "蓝色", "紫色", "粉色", "棕色"]
+        named_colors = []
+        for rgb, count in colors.most_common(6):
+            hue, saturation, value = Image.new("RGB", (1, 1), rgb).convert("HSV").getpixel((0, 0))
+            if value < 55:
+                name = "黑色/暗部"
+            elif saturation < 35:
+                name = "灰白色"
+            else:
+                name = color_names[min(int(hue / 256 * 10) + 4, 11)]
+            named_colors.append(f"{name}（#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}，约 {count / sum(colors.values()) * 100:.0f}%）")
+        histogram = gray.histogram()
+        pixel_count = max(1, sample.width * sample.height)
+        dark = sum(histogram[:32]) / pixel_count * 100
+        bright = sum(histogram[224:]) / pixel_count * 100
+        sharpness = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
+        edge_ratio = sum(1 for value in gray.filter(ImageFilter.FIND_EDGES).getdata() if value > 48) / pixel_count * 100
+        rgb_stat = ImageStat.Stat(sample)
+        saturation = ImageStat.Stat(sample.convert("HSV").getchannel("S")).mean[0]
+        if brightness < 75:
+            exposure = "整体偏暗，阴影区域较多。"
+        elif brightness > 185:
+            exposure = "整体偏亮，画面明部较多。"
+        else:
+            exposure = "整体亮度处于中间范围。"
+        if contrast < 35:
+            contrast_note = "明暗差异较柔和，画面层次偏平缓。"
+        elif contrast > 75:
+            contrast_note = "明暗反差较强，层次和光影更突出。"
+        else:
+            contrast_note = "明暗反差适中。"
+        clarity = "边缘细节较明显" if sharpness > 18 else "边缘细节中等" if sharpness > 8 else "边缘较柔和；可能是画面本身平滑，也可能存在轻微软焦"
+        color_note = "色彩鲜艳" if saturation > 145 else "色彩较淡雅" if saturation < 75 else "色彩饱和度适中"
+        thirds = ""
+        if sample.width > 1 and sample.height > 1:
+            pixels = list(gray.resize((64, 64)).getdata())
+            weights = [max(0, 255 - value) for value in pixels]
+            total = sum(weights) or 1
+            center_x = sum((i % 64) * weight for i, weight in enumerate(weights)) / total / 63
+            center_y = sum((i // 64) * weight for i, weight in enumerate(weights)) / total / 63
+            thirds = f"暗部视觉重心约位于画面横向 {center_x * 100:.0f}%、纵向 {center_y * 100:.0f}%；它只是明暗估算，不等同于主体位置。"
+        megapixels = width * height / 1_000_000
+        return (f"文件：{Path(path).name}\n格式：{source.format or '未知'}\n"
+                f"文件大小：{Path(path).stat().st_size / 1024:.1f} KB\n\n"
+                f"一、画面规格\n尺寸：{width} × {height} 像素（{megapixels:.2f} 百万像素）\n"
+                f"方向：{shape}，宽高比 {ratio:.2f}:1\n\n"
+                f"二、光线与明暗\n平均亮度：{brightness:.1f}/255。{exposure}\n"
+                f"暗部像素：{dark:.1f}%（亮度低于 32）\n高光像素：{bright:.1f}%（亮度高于 223）\n"
+                f"明暗对比：{contrast:.1f}/128。{contrast_note}\n\n"
+                f"三、色彩\n平均饱和度：{saturation:.1f}/255，{color_note}。\n"
+                f"主要颜色（近似）：{'；'.join(named_colors)}\n\n"
+                f"四、细节与构图线索\n清晰度线索：{clarity}（边缘强度 {sharpness:.1f}/255）\n"
+                f"边缘占比：{edge_ratio:.1f}%（反映轮廓/纹理数量，不是画质评分）\n"
+                f"视觉重心：{thirds}\n"
+                "三分构图提示：可观察主体是否靠近画面宽、高的三分线；本程序不会自动识别人或物体。\n\n"
+                "说明：所有指标均由本机像素统计得出。阴影重心、清晰度和颜色名称都是近似线索；目前不识别物体、人物或场景。")
+
+
+class Window(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("VisionAI · 本地图片分析")
+        self.resize(1000, 680)
+        self.setStyleSheet("QMainWindow,QWidget{background:#151923;color:#e7eaf0} QPushButton{background:#526dfe;padding:10px;border-radius:6px} QTextEdit{background:#202634;border:0;padding:12px}")
+        self.preview = QLabel("选择一张图片开始分析")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setMinimumSize(420, 420)
+        self.preview.setStyleSheet("background:#202634;border-radius:8px")
+        self.report = QTextEdit()
+        self.report.setReadOnly(True)
+        self.report.setPlaceholderText("分析结果会显示在这里")
+        button = QPushButton("打开图片…")
+        button.clicked.connect(self.open_image)
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button)
+        layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
+        root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
+
+    def open_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp *.tif)")
+        if not path:
+            return
+        pixmap = QPixmap(path)
+        self.preview.setPixmap(pixmap.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        try:
+            self.report.setPlainText(analyze(path))
+        except Exception as error:
+            self.report.setPlainText(f"读取图片失败：{error}")
+
+
+app = QApplication(sys.argv)
+window = Window()
+window.show()
+sys.exit(app.exec())
