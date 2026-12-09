@@ -25,7 +25,7 @@ class GPTWorker(QThread):
     def run(self):
         api_key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not api_key:
-            self.completed.emit("没有检测到 OPENAI_API_KEY。请由家长或监护人协助配置 API 访问权限与费用设置。")
+            self.completed.emit("没有检测到 OPENAI_API_KEY。请在“API 密钥设置”中配置密钥。")
             return
         try:
             with Image.open(self.path) as image:
