@@ -236,11 +236,30 @@ class Window(QMainWindow):
         super().__init__()
         self.setWindowTitle("图片智能分析 Image Intelligence")
         self.resize(1000, 680)
-        self.setStyleSheet("QMainWindow,QWidget{background:#151923;color:#e7eaf0} QPushButton{background:#526dfe;padding:10px;border-radius:6px} QTextEdit{background:#202634;border:0;padding:12px}")
+        self.setStyleSheet("""
+            QMainWindow, QWidget { background: #ffffff; color: #171717; }
+            QLabel { color: #171717; }
+            QPushButton {
+                background: #111111; color: #ffffff; border: 1px solid #111111;
+                padding: 10px 12px; border-radius: 6px;
+            }
+            QPushButton:hover { background: #333333; border-color: #333333; }
+            QPushButton:pressed { background: #555555; }
+            QPushButton:disabled { background: #777777; border-color: #777777; color: #eeeeee; }
+            QComboBox, QLineEdit {
+                background: #ffffff; color: #171717; border: 1px solid #bdbdbd;
+                padding: 8px; border-radius: 5px;
+            }
+            QTextBrowser, QTextEdit {
+                background: #f5f5f5; color: #171717; border: 1px solid #dddddd;
+                padding: 12px; border-radius: 6px;
+            }
+            QComboBox QAbstractItemView { background: #ffffff; color: #171717; selection-background-color: #222222; selection-color: #ffffff; }
+        """)
         self.preview = QLabel("选择一张图片开始分析")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(420, 420)
-        self.preview.setStyleSheet("background:#202634;border-radius:8px")
+        self.preview.setStyleSheet("background:#f2f2f2;border:1px solid #dddddd;border-radius:8px;color:#555555")
         self.report = QTextBrowser()
         self.report.setOpenExternalLinks(True)
         self.report.setPlaceholderText("分析结果会显示在这里")
