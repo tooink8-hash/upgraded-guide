@@ -223,10 +223,12 @@ class Window(QMainWindow):
         self.update_provider_label(self.provider.currentText())
         self.key_button = QPushButton("导入 API 密钥")
         self.key_button.clicked.connect(self.configure_api_key)
+        self.clear_key_button = QPushButton("清除当前密钥")
+        self.clear_key_button.clicked.connect(self.clear_api_key)
         self.harness_button = QPushButton("在 DeepSeek Harness 中继续")
         self.harness_button.clicked.connect(self.open_deepseek_harness)
         self.current_path = None
-        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_status); left.addWidget(self.key_button); left.addWidget(self.gpt_button); left.addWidget(self.harness_button)
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_status); left.addWidget(self.key_button); left.addWidget(self.clear_key_button); left.addWidget(self.gpt_button); left.addWidget(self.harness_button)
         layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
         root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
 
@@ -308,6 +310,30 @@ class Window(QMainWindow):
             self.update_provider_label(provider)
         except Exception as error:
             QMessageBox.critical(self, "保存失败", str(error))
+
+    def clear_api_key(self):
+        provider = self.provider.currentText()
+        variable = "OPENAI_API_KEY" if provider == "OpenAI GPT" else "DEEPSEEK_API_KEY"
+        path = stored_key_path(provider)
+        if not path.exists():
+            QMessageBox.information(self, "没有本机保存的密钥", "当前服务商没有本机加密保存的密钥。")
+            return
+        answer = QMessageBox.question(
+            self, "清除 API 密钥？",
+            "这会删除本机加密保存的 " + provider + " 密钥；如需使用，之后可以重新导入。是否继续？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            path.unlink()
+            self.update_provider_label(provider)
+            if os.environ.get(variable, "").strip():
+                QMessageBox.information(self, "已清除本机密钥", "本机保存的密钥已删除，但环境变量中的密钥仍会继续使用。")
+            else:
+                QMessageBox.information(self, "已清除", "本机加密保存的密钥已删除。")
+        except Exception as error:
+            QMessageBox.critical(self, "清除失败", str(error))
 
     def open_deepseek_harness(self):
         if not self.current_path:
