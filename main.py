@@ -1,13 +1,62 @@
 import sys
+import os
+import json
+import base64
+import urllib.request
+import urllib.error
 from collections import Counter
 from pathlib import Path
 
 from PIL import Image, ImageStat, ImageFilter, ImageOps
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
                                QPushButton, QTextEdit, QHBoxLayout, QVBoxLayout,
-                               QWidget)
+                               QWidget, QMessageBox)
+
+
+class GPTWorker(QThread):
+    completed = Signal(str)
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+
+    def run(self):
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            self.completed.emit("没有检测到 OPENAI_API_KEY。请由家长或监护人协助配置 API 访问权限与费用设置。")
+            return
+        try:
+            with Image.open(self.path) as image:
+                mime = Image.MIME.get(image.format, "image/jpeg")
+            with open(self.path, "rb") as image_file:
+                encoded = base64.b64encode(image_file.read()).decode("ascii")
+            payload = {
+                "model": "gpt-6.2-astra",
+                "input": [{"role": "user", "content": [
+                    {"type": "input_text", "text": "请用中文详细分析这张图片。按以下小标题组织：画面内容与主体、场景与环境、构图与视线、光线与色彩、细节和氛围、可改进建议。清楚区分可观察事实与推测；不确定时说明不确定，不要臆测人物身份。"},
+                    {"type": "input_image", "image_url": "data:" + mime + ";base64," + encoded, "detail": "high"}
+                ]}]
+            }
+            request = urllib.request.Request(
+                "https://api.openai.com/v1/responses",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+                method="POST")
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            parts = []
+            for item in result.get("output", []):
+                for content in item.get("content", []):
+                    if content.get("type") == "output_text":
+                        parts.append(content.get("text", ""))
+            self.completed.emit("\n".join(parts).strip() or "GPT 没有返回可显示的文字。")
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")[:1200]
+            self.completed.emit(f"GPT 请求失败（HTTP {error.code}）：{detail}")
+        except Exception as error:
+            self.completed.emit(f"GPT 分析失败：{error}")
 
 
 def analyze(path):
@@ -96,7 +145,10 @@ class Window(QMainWindow):
         self.report.setPlaceholderText("分析结果会显示在这里")
         button = QPushButton("打开图片…")
         button.clicked.connect(self.open_image)
-        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button)
+        self.gpt_button = QPushButton("GPT 深度分析（联网）")
+        self.gpt_button.clicked.connect(self.analyze_with_gpt)
+        self.current_path = None
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.gpt_button)
         layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
         root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
 
@@ -104,12 +156,35 @@ class Window(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp *.tif)")
         if not path:
             return
+        self.current_path = path
         pixmap = QPixmap(path)
         self.preview.setPixmap(pixmap.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         try:
             self.report.setPlainText(analyze(path))
         except Exception as error:
             self.report.setPlainText(f"读取图片失败：{error}")
+
+    def analyze_with_gpt(self):
+        if not self.current_path:
+            QMessageBox.information(self, "请先选择图片", "先点击“打开图片…”选择要分析的图片。")
+            return
+        answer = QMessageBox.question(
+            self, "发送图片给 GPT？",
+            "这会把当前图片发送到 OpenAI API 进行分析，可能产生 API 费用。只对你有权分享的图片继续。确定发送吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.gpt_button.setEnabled(False)
+        self.gpt_button.setText("GPT 正在分析…")
+        self.worker = GPTWorker(self.current_path)
+        self.worker.completed.connect(self.finish_gpt_analysis)
+        self.worker.start()
+
+    def finish_gpt_analysis(self, result):
+        self.gpt_button.setEnabled(True)
+        self.gpt_button.setText("GPT 深度分析（联网）")
+        self.report.setPlainText(self.report.toPlainText() + "\n\n五、GPT 图片理解\n" + result)
 
 
 app = QApplication(sys.argv)
