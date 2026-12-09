@@ -2,21 +2,23 @@
 
 ## 安装和运行（Windows）
 
-本项目兼容 Python 3.8 及以上版本。若使用便携版 Python，请用它的完整路径替换下面的 `python` 和 `py`。打开命令提示符进入本文件夹，运行：
+建议使用 Python 3.10 或更新版本。下载 ZIP 后解压，双击文件夹里的“启动 VisionAI.bat”；启动器会自动寻找 Python、安装所需依赖并打开软件。首次启动需要联网安装依赖。
+
+也可以手动在项目文件夹打开命令提示符，运行：
 
 ```bat
 python -m pip install --user -r requirements.txt
 python main.py
 ```
 
-若使用本目录里的便携版 Python，请在命令提示符中运行：
+若项目目录中有 `python` 子文件夹（开发用便携版），也可手动运行：
 
 ```bat
 python\python.exe -m pip install --user -r requirements.txt
 python\python.exe main.py
 ```
 
-首次安装 PySide6 和 Pillow 需要联网下载。本地像素分析一直在本机运行，不上传图片。
+PySide6 和 Pillow 需要联网下载。本地像素分析在本机运行，不上传图片。
 
 ## 可选 GPT 图片分析
 
