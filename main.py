@@ -278,6 +278,16 @@ class Window(QMainWindow):
         dialog.setWindowTitle("导入 API 密钥")
         form = QFormLayout(dialog)
         form.addRow(QLabel(provider + "：粘贴 API 密钥后保存。密钥会在本机加密。"))
+        if provider == "OpenAI GPT":
+            help_text = ('<a href="https://platform.openai.com/settings/organization/api-keys">打开 OpenAI API 密钥页面</a>'
+                         "<br>GPT 密钥在 API Platform 管理，不在 ChatGPT 对话或设置中。完整密钥只在创建时显示；若现有密钥已隐藏，无法再次查看原文。")
+        else:
+            help_text = ('<a href="https://platform.deepseek.com/api_keys">打开 DeepSeek API 密钥页面</a>'
+                         "<br>如果页面只显示密钥名称或部分字符，原密钥无法从本软件读取；请使用你安全保存的密钥。")
+        help_label = QLabel(help_text)
+        help_label.setOpenExternalLinks(True)
+        help_label.setWordWrap(True)
+        form.addRow(help_label)
         key_input = QLineEdit()
         key_input.setEchoMode(QLineEdit.EchoMode.Password)
         key_input.setPlaceholderText("粘贴 API 密钥")
