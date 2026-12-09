@@ -35,7 +35,7 @@ class GPTWorker(QThread):
             payload = {
                 "model": "gpt-6.2-astra",
                 "input": [{"role": "user", "content": [
-                    {"type": "input_text", "text": "请用中文详细分析这张图片。按以下小标题组织：画面内容与主体、场景与环境、构图与视线、光线与色彩、细节和氛围、可改进建议。清楚区分可观察事实与推测；不确定时说明不确定，不要臆测人物身份。"},
+                    {"type": "input_text", "text": "请用中文详细分析这张图片。按以下小标题组织：画面内容与主体、人物信息、场景与环境、构图与视线、光线与色彩、细节和氛围、可改进建议。人物信息部分请描述可见人物的大致数量、在画面中的位置、可见穿着/配饰、姿势和正在进行的动作；无法看清时明确说明。只描述图像中直接可见的内容，不识别或猜测真实身份、年龄、性别、种族、健康状况、职业等个人或敏感属性，也不要从外貌推断性格。清楚区分观察事实与推测；不确定时说明不确定。"},
                     {"type": "input_image", "image_url": "data:" + mime + ";base64," + encoded, "detail": "high"}
                 ]}]
             }
@@ -126,8 +126,8 @@ def analyze(path):
                 f"四、细节与构图线索\n清晰度线索：{clarity}（边缘强度 {sharpness:.1f}/255）\n"
                 f"边缘占比：{edge_ratio:.1f}%（反映轮廓/纹理数量，不是画质评分）\n"
                 f"视觉重心：{thirds}\n"
-                "三分构图提示：可观察主体是否靠近画面宽、高的三分线；本程序不会自动识别人或物体。\n\n"
-                "说明：所有指标均由本机像素统计得出。阴影重心、清晰度和颜色名称都是近似线索；目前不识别物体、人物或场景。")
+                "三分构图提示：可观察主体是否靠近画面宽、高的三分线；本地统计不会自动识别人或物体。\n\n"
+                "说明：所有指标均由本机像素统计得出。阴影重心、清晰度和颜色名称都是近似线索；人物和场景描述需使用下方 GPT 在线分析。")
 
 
 class Window(QMainWindow):
@@ -145,7 +145,7 @@ class Window(QMainWindow):
         self.report.setPlaceholderText("分析结果会显示在这里")
         button = QPushButton("打开图片…")
         button.clicked.connect(self.open_image)
-        self.gpt_button = QPushButton("GPT 深度分析（联网）")
+        self.gpt_button = QPushButton("GPT 深度与人物分析（联网）")
         self.gpt_button.clicked.connect(self.analyze_with_gpt)
         self.current_path = None
         left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.gpt_button)
@@ -183,7 +183,7 @@ class Window(QMainWindow):
 
     def finish_gpt_analysis(self, result):
         self.gpt_button.setEnabled(True)
-        self.gpt_button.setText("GPT 深度分析（联网）")
+        self.gpt_button.setText("GPT 深度与人物分析（联网）")
         self.report.setPlainText(self.report.toPlainText() + "\n\n五、GPT 图片理解\n" + result)
 
 
