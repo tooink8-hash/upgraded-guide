@@ -11,7 +11,7 @@ import urllib.error
 from collections import Counter
 from pathlib import Path
 
-from PIL import Image, ImageStat, ImageFilter, ImageOps
+from PIL import Image, ImageStat, ImageFilter, ImageOps, ExifTags
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
@@ -52,6 +52,11 @@ def load_provider_key(provider):
 
 
 def save_provider_key(provider, key):
+    key = key.strip()
+    if not key:
+        raise ValueError("API 密钥不能为空。")
+    if not key.isascii() or any(character.isspace() or ord(character) < 33 or ord(character) > 126 for character in key):
+        raise ValueError("API 密钥格式不正确：请只粘贴服务商提供的完整密钥，不要包含中文、空格、引号或说明文字。")
     raw = key.encode("utf-8")
     source_buffer = ctypes.create_string_buffer(raw)
     source = DataBlob(len(raw), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
@@ -80,6 +85,9 @@ class GPTWorker(QThread):
             return
         if not api_key:
             self.completed.emit(f"尚未设置 {self.provider} API 密钥。请点击“设置 API 密钥”。")
+            return
+        if not api_key.isascii() or any(character.isspace() or ord(character) < 33 or ord(character) > 126 for character in api_key):
+            self.completed.emit("API 密钥格式不正确：密钥中含有非英文字符、空格或不可见字符。请清除当前密钥后，从服务商页面复制完整密钥并重新导入。密钥内容不会显示在此提示中。")
             return
         try:
             with Image.open(self.path) as image:
@@ -160,6 +168,27 @@ def analyze(path):
         edge_ratio = sum(1 for value in gray.filter(ImageFilter.FIND_EDGES).getdata() if value > 48) / pixel_count * 100
         rgb_stat = ImageStat.Stat(sample)
         saturation = ImageStat.Stat(sample.convert("HSV").getchannel("S")).mean[0]
+        channel_ranges = []
+        for label, channel in zip(("红", "绿", "蓝"), rgb_stat.extrema):
+            channel_ranges.append(f"{label}色 {channel[0]}–{channel[1]}")
+        thirds_grid = []
+        small_gray = gray.resize((3, 3))
+        grid_values = list(small_gray.getdata())
+        grid_labels = ["左上", "上中", "右上", "左中", "中心", "右中", "左下", "下中", "右下"]
+        for label, value in zip(grid_labels, grid_values):
+            thirds_grid.append(f"{label} {value}/255")
+        exif_lines = []
+        try:
+            raw_exif = source.getexif()
+            exif = {ExifTags.TAGS.get(tag, str(tag)): value for tag, value in raw_exif.items()}
+            for tag, label in (("DateTimeOriginal", "拍摄时间"), ("Make", "相机厂商"),
+                               ("Model", "相机型号"), ("FocalLength", "焦距"),
+                               ("ExposureTime", "曝光时间"), ("FNumber", "光圈"),
+                               ("ISOSpeedRatings", "ISO")):
+                if tag in exif:
+                    exif_lines.append(f"{label}：{exif[tag]}")
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
         if brightness < 75:
             exposure = "整体偏暗，阴影区域较多。"
         elif brightness > 185:
@@ -184,19 +213,22 @@ def analyze(path):
             thirds = f"暗部视觉重心约位于画面横向 {center_x * 100:.0f}%、纵向 {center_y * 100:.0f}%；它只是明暗估算，不等同于主体位置。"
         megapixels = width * height / 1_000_000
         return (f"文件：{Path(path).name}\n格式：{source.format or '未知'}\n"
-                f"文件大小：{Path(path).stat().st_size / 1024:.1f} KB\n\n"
+                f"文件大小：{Path(path).stat().st_size / 1024:.1f} KB\n"
+                f"色彩模式：{source.mode}\nEXIF 信息：{'；'.join(exif_lines) if exif_lines else '图片未包含可读取的相机拍摄信息'}\n\n"
                 f"一、画面规格\n尺寸：{width} × {height} 像素（{megapixels:.2f} 百万像素）\n"
                 f"方向：{shape}，宽高比 {ratio:.2f}:1\n\n"
                 f"二、光线与明暗\n平均亮度：{brightness:.1f}/255。{exposure}\n"
                 f"暗部像素：{dark:.1f}%（亮度低于 32）\n高光像素：{bright:.1f}%（亮度高于 223）\n"
                 f"明暗对比：{contrast:.1f}/128。{contrast_note}\n\n"
                 f"三、色彩\n平均饱和度：{saturation:.1f}/255，{color_note}。\n"
-                f"主要颜色（近似）：{'；'.join(named_colors)}\n\n"
+                f"主要颜色（近似）：{'；'.join(named_colors)}\n"
+                f"RGB 通道范围：{'；'.join(channel_ranges)}\n\n"
                 f"四、细节与构图线索\n清晰度线索：{clarity}（边缘强度 {sharpness:.1f}/255）\n"
                 f"边缘占比：{edge_ratio:.1f}%（反映轮廓/纹理数量，不是画质评分）\n"
-                f"视觉重心：{thirds}\n"
-                "三分构图提示：可观察主体是否靠近画面宽、高的三分线；本地统计不会自动识别人或物体。\n\n"
-                "说明：所有指标均由本机像素统计得出。阴影重心、清晰度和颜色名称都是近似线索；人物和场景描述需使用下方 GPT 在线分析。")
+                f"3×3 区域亮度（灰度）：{'；'.join(thirds_grid)}\n"
+                f"暗部视觉重心：{thirds}\n"
+                "构图线索：3×3 亮度分布可辅助观察主体与明暗区域的位置，但不能直接判断主体、人物或物体。\n\n"
+                "说明：本报告由本机图像像素及文件元数据生成，不会联网或上传图片。清晰度、颜色名称和构图线索均为近似估算；EXIF 可能缺失或不准确。")
 
 
 class Window(QMainWindow):
