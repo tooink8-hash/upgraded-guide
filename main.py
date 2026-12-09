@@ -16,8 +16,8 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
                                QPushButton, QTextBrowser, QHBoxLayout, QVBoxLayout,
-                               QWidget, QMessageBox, QComboBox, QInputDialog,
-                               QLineEdit)
+                               QWidget, QMessageBox, QComboBox,
+                               QLineEdit, QDialog, QFormLayout, QDialogButtonBox)
 
 
 class DataBlob(ctypes.Structure):
@@ -219,12 +219,14 @@ class Window(QMainWindow):
         self.provider = QComboBox()
         self.provider.addItems(["OpenAI GPT", "DeepSeek"])
         self.provider.currentTextChanged.connect(self.update_provider_label)
-        self.key_button = QPushButton("设置 API 密钥")
+        self.key_status = QLabel()
+        self.update_provider_label(self.provider.currentText())
+        self.key_button = QPushButton("导入 API 密钥")
         self.key_button.clicked.connect(self.configure_api_key)
         self.harness_button = QPushButton("在 DeepSeek Harness 中继续")
         self.harness_button.clicked.connect(self.open_deepseek_harness)
         self.current_path = None
-        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_button); left.addWidget(self.gpt_button); left.addWidget(self.harness_button)
+        left = QVBoxLayout(); left.addWidget(self.preview, 1); left.addWidget(button); left.addWidget(self.provider); left.addWidget(self.key_status); left.addWidget(self.key_button); left.addWidget(self.gpt_button); left.addWidget(self.harness_button)
         layout = QHBoxLayout(); layout.addLayout(left, 3); layout.addWidget(self.report, 2)
         root = QWidget(); root.setLayout(layout); self.setCentralWidget(root)
 
@@ -266,17 +268,34 @@ class Window(QMainWindow):
 
     def update_provider_label(self, provider):
         self.gpt_button.setText(provider + " 图片识别与联网查找")
+        variable = "OPENAI_API_KEY" if provider == "OpenAI GPT" else "DEEPSEEK_API_KEY"
+        configured = bool(os.environ.get(variable, "").strip()) or stored_key_path(provider).exists()
+        self.key_status.setText("密钥已配置" if configured else "尚未配置密钥")
 
     def configure_api_key(self):
         provider = self.provider.currentText()
-        key, accepted = QInputDialog.getText(
-            self, "设置 API 密钥", provider + " API 密钥（密钥会由 Windows 加密保存在本机）：",
-            QLineEdit.EchoMode.Password)
-        if not accepted or not key.strip():
+        dialog = QDialog(self)
+        dialog.setWindowTitle("导入 API 密钥")
+        form = QFormLayout(dialog)
+        form.addRow(QLabel(provider + "：粘贴 API 密钥后保存。密钥会在本机加密。"))
+        key_input = QLineEdit()
+        key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        key_input.setPlaceholderText("粘贴 API 密钥")
+        paste_button = QPushButton("从剪贴板粘贴")
+        paste_button.clicked.connect(lambda: key_input.setText(QApplication.clipboard().text().strip()))
+        key_row = QHBoxLayout()
+        key_row.addWidget(key_input, 1)
+        key_row.addWidget(paste_button)
+        form.addRow("API 密钥", key_row)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not key_input.text().strip():
             return
         try:
-            save_provider_key(provider, key.strip())
-            QMessageBox.information(self, "设置完成", provider + " API 密钥已加密保存在本机。")
+            save_provider_key(provider, key_input.text().strip())
+            self.update_provider_label(provider)
         except Exception as error:
             QMessageBox.critical(self, "保存失败", str(error))
 

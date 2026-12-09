@@ -22,7 +22,7 @@ PySide6 和 Pillow 需要联网下载。本地像素分析在本机运行，不�
 
 ## AI 图片分析
 
-在服务商菜单选择 OpenAI GPT 或 DeepSeek，点击“设置 API 密钥”保存对应密钥，再点击分析。密钥使用 Windows DPAPI 加密后保存在当前 Windows 用户的本机应用数据中；也可通过 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY` 环境变量提供。不要把密钥提交到 GitHub。
+在服务商菜单选择 OpenAI GPT 或 DeepSeek，点击“导入 API 密钥”，粘贴或从剪贴板粘贴密钥并保存即可。密钥使用 Windows DPAPI 加密后保存在当前 Windows 用户的本机应用数据中；也可通过 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY` 环境变量提供。不要把密钥提交到 GitHub。程序不会自动读取剪贴板或 DeepSeek Harness 的内部配置。
 
 确认后，选中的图片会发送给所选服务进行识别与联网查找，报告会显示来源链接。服务商可能按 API 用量收费。DeepSeek 图像识别与联网搜索使用其 `deepseek-flash` 接口；GPT 使用 OpenAI Responses API。
 
