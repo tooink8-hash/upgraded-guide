@@ -2,6 +2,7 @@ import sys
 import os
 import json
 import base64
+import html
 import urllib.request
 import urllib.error
 from collections import Counter
@@ -11,7 +12,7 @@ from PIL import Image, ImageStat, ImageFilter, ImageOps
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow,
-                               QPushButton, QTextEdit, QHBoxLayout, QVBoxLayout,
+                               QPushButton, QTextBrowser, QHBoxLayout, QVBoxLayout,
                                QWidget, QMessageBox)
 
 
@@ -34,8 +35,10 @@ class GPTWorker(QThread):
                 encoded = base64.b64encode(image_file.read()).decode("ascii")
             payload = {
                 "model": "gpt-6.2-astra",
+                "tools": [{"type": "web_search"}],
+                "tool_choice": "required",
                 "input": [{"role": "user", "content": [
-                    {"type": "input_text", "text": "请用中文详细分析这张图片。按以下小标题组织：画面内容与主体、人物信息、场景与环境、构图与视线、光线与色彩、细节和氛围、可改进建议。人物信息部分请描述可见人物的大致数量、在画面中的位置、可见穿着/配饰、姿势和正在进行的动作；无法看清时明确说明。只描述图像中直接可见的内容，不识别或猜测真实身份、年龄、性别、种族、健康状况、职业等个人或敏感属性，也不要从外貌推断性格。清楚区分观察事实与推测；不确定时说明不确定。"},
+                    {"type": "input_text", "text": "请用中文详细分析这张图片，并联网查找图片内容相关的可靠资料。按小标题说明：画面内容与主体、人物信息、场景与环境、构图与视线、光线与色彩、细节和氛围、联网查找。人物信息只描述可见人物的大致数量、画面位置、可见穿着/配饰、姿势和动作；不要识别或猜测真实身份及个人敏感属性，也不要搜索图中人物身份。联网查找部分介绍图片中可验证的物品、地点、作品、动植物或主题；清楚区分图片可见内容与网络资料，无法确定时说明不确定。最后列出引用来源。"},
                     {"type": "input_image", "image_url": "data:" + mime + ";base64," + encoded, "detail": "high"}
                 ]}]
             }
@@ -47,11 +50,22 @@ class GPTWorker(QThread):
             with urllib.request.urlopen(request, timeout=120) as response:
                 result = json.loads(response.read().decode("utf-8"))
             parts = []
+            citations = []
             for item in result.get("output", []):
                 for content in item.get("content", []):
                     if content.get("type") == "output_text":
                         parts.append(content.get("text", ""))
-            self.completed.emit("\n".join(parts).strip() or "GPT 没有返回可显示的文字。")
+                    for annotation in content.get("annotations", []):
+                        citation = annotation.get("url_citation", annotation)
+                        url = citation.get("url")
+                        if url and url.startswith(("https://", "http://")):
+                            citations.append((citation.get("title") or url, url))
+            body = html.escape("\n".join(parts).strip() or "GPT 没有返回可显示的文字。").replace("\n", "<br>")
+            source_items = "".join(
+                '<li><a href="' + html.escape(url, quote=True) + '">' + html.escape(title) + "</a></li>"
+                for title, url in dict.fromkeys(citations))
+            sources = "<h3>参考来源</h3><ul>" + source_items + "</ul>" if source_items else ""
+            self.completed.emit("<div>" + body + sources + "</div>")
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", "replace")[:1200]
             self.completed.emit(f"GPT 请求失败（HTTP {error.code}）：{detail}")
@@ -140,8 +154,8 @@ class Window(QMainWindow):
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(420, 420)
         self.preview.setStyleSheet("background:#202634;border-radius:8px")
-        self.report = QTextEdit()
-        self.report.setReadOnly(True)
+        self.report = QTextBrowser()
+        self.report.setOpenExternalLinks(True)
         self.report.setPlaceholderText("分析结果会显示在这里")
         button = QPushButton("打开图片…")
         button.clicked.connect(self.open_image)
@@ -170,7 +184,7 @@ class Window(QMainWindow):
             return
         answer = QMessageBox.question(
             self, "发送图片给 GPT？",
-            "这会把当前图片发送到 OpenAI API 进行分析，可能产生 API 费用。只对你有权分享的图片继续。确定发送吗？",
+            "这会把当前图片发送到 OpenAI API 进行识别，并联网查找相关资料。API 可能产生费用。只对你有权分享的图片继续。确定发送吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
@@ -184,7 +198,8 @@ class Window(QMainWindow):
     def finish_gpt_analysis(self, result):
         self.gpt_button.setEnabled(True)
         self.gpt_button.setText("GPT 深度与人物分析（联网）")
-        self.report.setPlainText(self.report.toPlainText() + "\n\n五、GPT 图片理解\n" + result)
+        previous = html.escape(self.report.toPlainText()).replace("\n", "<br>")
+        self.report.setHtml(previous + "<br><br><h2>GPT 图片识别与联网查找</h2>" + result)
 
 
 app = QApplication(sys.argv)
