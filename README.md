@@ -1,4 +1,4 @@
-# VisionAI 本地图片分析 MVP
+# 图片智能分析 Image Intelligence
 
 ## 安装和运行（Windows）
 

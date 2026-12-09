@@ -133,7 +133,7 @@ def analyze(path):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("VisionAI · 本地图片分析")
+        self.setWindowTitle("图片智能分析 Image Intelligence")
         self.resize(1000, 680)
         self.setStyleSheet("QMainWindow,QWidget{background:#151923;color:#e7eaf0} QPushButton{background:#526dfe;padding:10px;border-radius:6px} QTextEdit{background:#202634;border:0;padding:12px}")
         self.preview = QLabel("选择一张图片开始分析")
